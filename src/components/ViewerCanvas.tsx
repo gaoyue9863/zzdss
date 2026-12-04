@@ -1,11 +1,6 @@
 import { Canvas, useThree } from '@react-three/fiber'
+import { ContactShadows, OrbitControls } from '@react-three/drei'
 import {
-  ContactShadows,
-  Environment,
-  OrbitControls,
-} from '@react-three/drei'
-import {
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -13,7 +8,7 @@ import {
   useState,
 } from 'react'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { Vector3 } from 'three'
+import { PCFShadowMap, Vector3 } from 'three'
 import type { LoadSuccess } from '../lib/types'
 import { ModelMeshes } from './ModelMeshes'
 
@@ -78,11 +73,13 @@ function SceneContent({ model, fitToken }: Props) {
     <>
       <color attach="background" args={['#12161c']} />
       <CameraRig fitSize={fitSize} />
-      <hemisphereLight intensity={0.55} color="#e8eef5" groundColor="#1a1f26" />
+      {/* Local lights only — avoid CDN HDR Environment presets that crash offline. */}
+      <ambientLight intensity={0.35} color="#dce6f0" />
+      <hemisphereLight intensity={0.7} color="#e8eef5" groundColor="#1a1f26" />
       <directionalLight
         castShadow
         position={[lightScale * 2, lightScale * 3.2, lightScale * 1.4]}
-        intensity={1.35}
+        intensity={1.45}
         shadow-mapSize={[1024, 1024]}
         shadow-camera-far={lightScale * 20}
         shadow-camera-left={-lightScale * 4}
@@ -92,8 +89,13 @@ function SceneContent({ model, fitToken }: Props) {
       />
       <directionalLight
         position={[-lightScale * 1.6, lightScale, -lightScale * 1.2]}
-        intensity={0.35}
+        intensity={0.45}
         color="#9eb6c9"
+      />
+      <directionalLight
+        position={[0, lightScale * 0.4, lightScale * 2.2]}
+        intensity={0.25}
+        color="#fff2df"
       />
 
       <mesh
@@ -116,15 +118,11 @@ function SceneContent({ model, fitToken }: Props) {
 
       <ContactShadows
         position={[0, -fitSize * 0.5 + 0.01, 0]}
-        opacity={0.35}
+        opacity={0.28}
         scale={gridSize}
-        blur={2.4}
+        blur={2.2}
         far={fitSize * 3}
       />
-
-      <Suspense fallback={null}>
-        <Environment preset="warehouse" environmentIntensity={0.35} />
-      </Suspense>
 
       <OrbitControls
         ref={controlsRef}
@@ -146,7 +144,15 @@ export function ViewerCanvas({ model, fitToken }: Props) {
       shadows
       dpr={[1, 2]}
       camera={{ position: [3.2, 2.2, 4.2], fov: 42, near: 0.01, far: 100_000 }}
-      gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}
+      gl={{
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance',
+      }}
+      onCreated={({ gl }) => {
+        // three r17x removed PCFSoftShadowMap; force the supported type.
+        gl.shadowMap.type = PCFShadowMap
+      }}
     >
       <SceneContent model={model} fitToken={fitToken} />
     </Canvas>
