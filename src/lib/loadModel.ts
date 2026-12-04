@@ -2,11 +2,13 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  Float32BufferAttribute,
+  Group,
+  Mesh,
 } from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
-import { sniffFormat } from './format'
-import { getOcctModule, type OcctMesh } from './occt'
+import { convertStepToStlFile } from './convertClient'
+import { sniffKind } from './format'
 import type { LoadResult, LoadedMesh, ModelFormat } from './types'
 
 function countTriangles(meshes: LoadedMesh[]): number {
@@ -18,105 +20,35 @@ function countTriangles(meshes: LoadedMesh[]): number {
   }, 0)
 }
 
-function isUsableOcctMesh(mesh: OcctMesh | undefined): mesh is OcctMesh {
-  return Boolean(
-    mesh?.attributes?.position?.array?.length && mesh?.index?.array?.length,
-  )
-}
-
-function meshFromOcct(mesh: OcctMesh, index: number): LoadedMesh {
-  const geometry = new BufferGeometry()
-  geometry.setAttribute(
-    'position',
-    new Float32BufferAttribute(mesh.attributes.position.array, 3),
-  )
-  if (mesh.attributes.normal?.array?.length) {
-    geometry.setAttribute(
-      'normal',
-      new Float32BufferAttribute(mesh.attributes.normal.array, 3),
+function cloneGeometry(geometry: BufferGeometry): BufferGeometry {
+  const clean = new BufferGeometry()
+  for (const name of Object.keys(geometry.attributes)) {
+    const attr = geometry.getAttribute(name)
+    clean.setAttribute(
+      name,
+      new BufferAttribute(
+        (attr.array as Float32Array).slice(),
+        attr.itemSize,
+        attr.normalized,
+      ),
     )
-  } else {
-    geometry.computeVertexNormals()
   }
-  geometry.setIndex(Array.from(mesh.index.array))
-  geometry.computeBoundingBox()
-  geometry.computeBoundingSphere()
-
-  const color =
-    mesh.color && mesh.color.length >= 3
-      ? new Color(mesh.color[0], mesh.color[1], mesh.color[2])
-      : undefined
-
-  return {
-    id: `step-${index}`,
-    name: mesh.name?.trim() || `Mesh ${index + 1}`,
-    geometry,
-    color,
+  const index = geometry.getIndex()
+  if (index) {
+    clean.setIndex(
+      new BufferAttribute((index.array as Uint16Array | Uint32Array).slice(), 1),
+    )
   }
+  clean.computeBoundingBox()
+  clean.computeBoundingSphere()
+  return clean
 }
 
-const STEP_PARAM_TRIES: Array<Record<string, unknown> | null> = [
-  {
-    linearUnit: 'millimeter',
-    linearDeflectionType: 'bounding_box_ratio',
-    linearDeflection: 0.001,
-    angularDeflection: 0.5,
-  },
-  {
-    linearUnit: 'millimeter',
-    linearDeflectionType: 'bounding_box_ratio',
-    linearDeflection: 0.01,
-    angularDeflection: 1.0,
-  },
-  null,
-]
-
-async function loadStep(buffer: ArrayBuffer, fileName: string): Promise<LoadResult> {
-  try {
-    const occt = await getOcctModule()
-    const bytes = new Uint8Array(buffer)
-
-    let lastSuccess = false
-    let meshes: LoadedMesh[] = []
-
-    for (const params of STEP_PARAM_TRIES) {
-      const result = occt.ReadStepFile(bytes, params)
-      lastSuccess = Boolean(result?.success)
-      const usable = (result?.meshes ?? []).filter(isUsableOcctMesh)
-      if (lastSuccess && usable.length) {
-        meshes = usable.map(meshFromOcct)
-        break
-      }
-    }
-
-    if (!meshes.length) {
-      return {
-        ok: false,
-        fileName,
-        message: lastSuccess
-          ? 'STEP 已读入，但没有可显示的三角网格（可能只有空壳/装配结构，无可三角化实体）。'
-          : 'STEP 解析失败：文件可能损坏、编码异常、或不是可三角化的实体 STEP（.step/.stp）。可先试「示例 STEP」确认环境正常。',
-      }
-    }
-
-    return {
-      ok: true,
-      format: 'step',
-      fileName,
-      meshes,
-      triangleCount: Math.round(countTriangles(meshes)),
-    }
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error)
-    return {
-      ok: false,
-      fileName,
-      message: `STEP 加载出错：${detail}`,
-    }
-  }
-}
-
-async function loadStl(buffer: ArrayBuffer, fileName: string): Promise<LoadResult> {
+async function loadStl(
+  buffer: ArrayBuffer,
+  fileName: string,
+  format: ModelFormat = 'stl',
+): Promise<LoadResult> {
   try {
     const loader = new STLLoader()
     const geometry = loader.parse(buffer)
@@ -133,30 +65,7 @@ async function loadStl(buffer: ArrayBuffer, fileName: string): Promise<LoadResul
       geometry.computeVertexNormals()
     }
 
-    geometry.computeBoundingBox()
-    geometry.computeBoundingSphere()
-
-    const clean = new BufferGeometry()
-    const position = geometry.getAttribute('position')
-    const normal = geometry.getAttribute('normal')
-    clean.setAttribute(
-      'position',
-      new BufferAttribute(
-        (position.array as Float32Array).slice(),
-        position.itemSize,
-      ),
-    )
-    if (normal) {
-      clean.setAttribute(
-        'normal',
-        new BufferAttribute(
-          (normal.array as Float32Array).slice(),
-          normal.itemSize,
-        ),
-      )
-    }
-    clean.computeBoundingBox()
-    clean.computeBoundingSphere()
+    const clean = cloneGeometry(geometry)
     geometry.dispose()
 
     const meshes: LoadedMesh[] = [
@@ -170,7 +79,7 @@ async function loadStl(buffer: ArrayBuffer, fileName: string): Promise<LoadResul
 
     return {
       ok: true,
-      format: 'stl',
+      format,
       fileName,
       meshes,
       triangleCount: Math.round(countTriangles(meshes)),
@@ -185,6 +94,81 @@ async function loadStl(buffer: ArrayBuffer, fileName: string): Promise<LoadResul
   }
 }
 
+async function loadGltf(buffer: ArrayBuffer, fileName: string): Promise<LoadResult> {
+  try {
+    const loader = new GLTFLoader()
+    const gltf = await loader.parseAsync(buffer, '')
+    const root = gltf.scene || new Group()
+    const meshes: LoadedMesh[] = []
+    let i = 0
+
+    root.traverse((obj) => {
+      if (!(obj instanceof Mesh) || !obj.geometry) return
+      const geometry = cloneGeometry(obj.geometry as BufferGeometry)
+      if (!geometry.getAttribute('normal')) {
+        geometry.computeVertexNormals()
+      }
+      let color: Color | undefined
+      const mat = obj.material
+      const candidate = Array.isArray(mat) ? mat[0] : mat
+      if (candidate && 'color' in candidate && candidate.color) {
+        color = (candidate.color as Color).clone()
+      }
+      meshes.push({
+        id: `gltf-${i++}`,
+        name: obj.name || `Mesh ${i}`,
+        geometry,
+        color: color ?? new Color('#c4ced8'),
+      })
+    })
+
+    if (!meshes.length) {
+      return {
+        ok: false,
+        fileName,
+        message: 'glTF 中未找到可显示网格。',
+      }
+    }
+
+    return {
+      ok: true,
+      format: 'gltf',
+      fileName,
+      meshes,
+      triangleCount: Math.round(countTriangles(meshes)),
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return {
+      ok: false,
+      fileName,
+      message: `glTF 加载出错：${detail}`,
+    }
+  }
+}
+
+async function loadStepViaServer(file: File): Promise<LoadResult> {
+  try {
+    const stlFile = await convertStepToStlFile(file)
+    const buffer = await stlFile.arrayBuffer()
+    const result = await loadStl(buffer, file.name, 'step-converted')
+    if (result.ok) {
+      return {
+        ...result,
+        fileName: `${file.name} → ${stlFile.name}`,
+      }
+    }
+    return result
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return {
+      ok: false,
+      fileName: file.name,
+      message: detail,
+    }
+  }
+}
+
 export async function loadModelFile(file: File): Promise<LoadResult> {
   const buffer = await file.arrayBuffer()
   if (buffer.byteLength === 0) {
@@ -195,19 +179,19 @@ export async function loadModelFile(file: File): Promise<LoadResult> {
     }
   }
 
-  const format: ModelFormat | null = sniffFormat(file.name, buffer)
-  if (!format) {
+  const kind = sniffKind(file.name, buffer)
+  if (!kind) {
     return {
       ok: false,
       fileName: file.name,
       message:
-        '无法识别格式。请选择 .step / .STEP / .stp / .STL 文件（STEP 内容通常以 ISO-10303-21 开头）。',
+        '无法识别格式。浏览器端支持 .stl / .gltf / .glb；.step / .stp 需转换服务（npm run dev:server）。',
     }
   }
 
-  return format === 'step'
-    ? loadStep(buffer, file.name)
-    : loadStl(buffer, file.name)
+  if (kind === 'stl') return loadStl(buffer, file.name, 'stl')
+  if (kind === 'gltf') return loadGltf(buffer, file.name)
+  return loadStepViaServer(file)
 }
 
 export async function loadModelFromUrl(

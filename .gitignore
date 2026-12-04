@@ -8,15 +8,10 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+server/node_modules
 dist
 dist-ssr
 *.local
-
-# Copied from node_modules by postinstall / vite build (LGPL replaceable assets)
-public/occt/occt-import-js.js
-public/occt/occt-import-js.wasm
-public/licenses/license.occt.txt
-public/licenses/license.occt-import-js.txt
 
 # Editor directories and files
 .vscode/*

@@ -1,23 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ViewerCanvas } from './components/ViewerCanvas'
 import { ViewerErrorBoundary } from './components/ViewerErrorBoundary'
+import { checkConverterHealth } from './lib/convertClient'
 import { formatBytes, formatLabel } from './lib/format'
 import { loadModelFile, loadModelFromUrl } from './lib/loadModel'
-import { preloadOcctModule } from './lib/occt'
 import type { LoadSuccess, ViewerStatus } from './lib/types'
 
-// Include uppercase CAD extensions; avoid overly-strict MIME filters that hide .STEP.
 const ACCEPT =
-  '.step,.STEP,.stp,.STP,.stl,.STL,application/step,application/stp,model/step,model/stl,application/sla,application/octet-stream'
+  '.stl,.STL,.gltf,.glb,.GLTF,.GLB,.step,.STEP,.stp,.STP,model/stl,model/gltf-binary,model/gltf+json,application/step,application/octet-stream'
 
 export default function App() {
   const inputRef = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState<ViewerStatus>({ kind: 'idle' })
   const [fitToken, setFitToken] = useState(0)
   const [dragOver, setDragOver] = useState(false)
+  const [converterOk, setConverterOk] = useState<boolean | null>(null)
 
   useEffect(() => {
-    preloadOcctModule()
+    void checkConverterHealth().then(setConverterOk)
   }, [])
 
   const model: LoadSuccess | null =
@@ -69,7 +69,7 @@ export default function App() {
       <header className="top-bar">
         <div className="brand-block">
           <p className="brand">ZZDSS</p>
-          <p className="brand-sub">STEP / STL Viewer</p>
+          <p className="brand-sub">Mesh Viewer · STEP via server</p>
         </div>
 
         <div className="toolbar">
@@ -100,6 +100,11 @@ export default function App() {
             type="button"
             className="btn ghost"
             onClick={() => void loadSample('/samples/cube.step', 'cube.step')}
+            title={
+              converterOk
+                ? '经本地转换服务 STEP→STL'
+                : '需要 npm run dev:server'
+            }
           >
             示例 STEP
           </button>
@@ -146,8 +151,8 @@ export default function App() {
             <div className="overlay-panel idle">
               <h1>把零件拖到这里</h1>
               <p>
-                支持 <strong>.step / .stp</strong> 与 <strong>.stl</strong>
-                。轨道旋转 · 平移 · 滚轮缩放。
+                浏览器直接预览 <strong>.stl / .gltf / .glb</strong>；
+                <strong>.step / .stp</strong> 经本地转换服务变成网格后再显示。
               </p>
               <button
                 type="button"
@@ -162,9 +167,9 @@ export default function App() {
           {status.kind === 'loading' && (
             <div className="overlay-panel status" role="status">
               <div className="spinner" aria-hidden />
-              <p>正在解析 {status.fileName}…</p>
+              <p>正在处理 {status.fileName}…</p>
               <p className="muted compact">
-                STEP 首次打开需加载 WASM 引擎，可能需要几秒。
+                STEP 文件会先发到转换服务（服务端 LGPL），前端只加载返回的 STL。
               </p>
             </div>
           )}
@@ -213,6 +218,19 @@ export default function App() {
           </section>
 
           <section>
+            <h2>转换服务</h2>
+            <p className="muted compact">
+              {converterOk === null && '检测中…'}
+              {converterOk === true && '已连接（/api/health）'}
+              {converterOk === false && (
+                <>
+                  未连接。请另开终端运行 <code>npm run dev:server</code>
+                </>
+              )}
+            </p>
+          </section>
+
+          <section>
             <h2>操作</h2>
             <ul className="hints">
               <li>左键拖动：旋转</li>
@@ -225,15 +243,15 @@ export default function App() {
           <section>
             <h2>许可摘要</h2>
             <p className="muted compact">
-              本项目 MIT。渲染栈 three.js / R3F 为 MIT。STEP 通过
-              occt-import-js（LGPL-2.1，可替换 WASM）加载。详见 README 与
-              <a href="/licenses/license.occt-import-js.txt">许可证文件</a>。
+              浏览器前端为 <strong>MIT</strong>（three.js / R3F 等）。STEP
+              解析仅在 <strong>转换服务</strong>使用 occt-import-js（LGPL-2.1）。
+              详见 README 与 THIRD_PARTY_NOTICES。
             </p>
           </section>
 
           <section className="foot-note">
             <p className="muted compact">
-              本地开发：<code>npm install && npm run dev</code>
+              <code>npm run dev:all</code>
               {status.kind === 'ready'
                 ? ` · 已加载 ${formatBytes(
                     status.model.meshes.reduce(

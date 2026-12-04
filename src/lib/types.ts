@@ -1,6 +1,6 @@
 import type { BufferGeometry, ColorRepresentation } from 'three'
 
-export type ModelFormat = 'step' | 'stl'
+export type ModelFormat = 'stl' | 'gltf' | 'step-converted'
 
 export type LoadedMesh = {
   id: string

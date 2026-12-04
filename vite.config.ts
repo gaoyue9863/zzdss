@@ -1,37 +1,17 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import { viteStaticCopy } from 'vite-plugin-static-copy'
 
-// Keep LGPL occt-import-js as separately served, replaceable assets.
+// Frontend is MIT-only (no occt-import-js in the browser bundle).
 export default defineConfig({
-  plugins: [
-    react(),
-    viteStaticCopy({
-      targets: [
-        {
-          src: 'node_modules/occt-import-js/dist/occt-import-js.js',
-          dest: 'occt',
-        },
-        {
-          src: 'node_modules/occt-import-js/dist/occt-import-js.wasm',
-          dest: 'occt',
-        },
-        {
-          src: 'node_modules/occt-import-js/dist/license.occt.txt',
-          dest: 'licenses',
-        },
-        {
-          src: 'node_modules/occt-import-js/dist/license.occt-import-js.txt',
-          dest: 'licenses',
-        },
-      ],
-    }),
-  ],
+  plugins: [react()],
   server: {
     port: 5174,
     host: '0.0.0.0',
-  },
-  optimizeDeps: {
-    exclude: ['occt-import-js'],
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8787',
+        changeOrigin: true,
+      },
+    },
   },
 })

@@ -1,73 +1,87 @@
-# ZZDSS · STEP / STL Viewer
+# ZZDSS · Mesh Viewer + server-side STEP
 
-可商用开源的浏览器端 **STEP（`.step` / `.stp`）** 与 **STL（`.stl`）** 三维预览前端。
+浏览器端 **MIT** 网格预览（`.stl` / `.gltf` / `.glb`）。  
+**STEP（`.step` / `.stp`）** 在可选的 **Node 转换服务**中解析（`occt-import-js`，LGPL-2.1），返回 STL 后再由前端加载。
 
-A commercially usable open-source browser frontend for previewing **STEP** and **STL** CAD/mesh files.
+> 路径 B：闭源主项目可嵌入 MIT 前端；STEP 的 LGPL 义务留在转换服务侧。详见 `THIRD_PARTY_NOTICES.md`。
 
-## Features / 功能
+## Quick start
 
-- 本地上传或拖放打开文件
-- 轨道旋转 / 平移 / 缩放，一键「适应视图」
-- 基础光照与阴影；损坏或空文件有清晰错误提示
-- STEP：`occt-import-js`（OCCT WASM，浏览器内解析）
-- STL：`three.js` `STLLoader`
-- 桌面与移动端可用
+### 前端 + 转换服务（推荐）
 
-## Quick start / 本地运行
+```bash
+npm install
+npm --prefix server install
+npm run dev:all
+```
+
+- Web UI: http://localhost:5174  
+- Converter: http://localhost:8787 （Vite 已将 `/api` 代理到此）
+
+仅前端（只能直接打开 STL/glTF）：
 
 ```bash
 npm install
 npm run dev
 ```
 
-浏览器打开终端提示的地址（默认 `http://localhost:5174`）。
-
-生产构建：
+仅转换服务：
 
 ```bash
-npm run build
-npm run preview
+npm --prefix server install
+npm run dev:server
+# POST http://localhost:8787/api/convert/step  multipart field: file
 ```
 
-示例文件：`public/samples/cube.stl`、`public/samples/cube.step`（界面内也可一键加载）。
+生产构建前端：
 
-## Supported formats / 支持格式
+```bash
+npm run build && npm run preview
+```
 
-| Format | Extensions | Loader |
-| --- | --- | --- |
-| STEP | `.step` / `.STEP` / `.stp` / `.STP` | occt-import-js (`ReadStepFile`) |
-| STL | `.stl` / `.STL` (ASCII / binary) | three.js `STLLoader` |
+自检：
 
-若系统文件选择器看不到 `.STEP`，可直接把文件拖进页面；也会根据 `ISO-10303-21` 文件头识别 STEP。
+```bash
+npm run verify:loaders    # 前端 STL
+npm run verify:convert    # 服务端 STEP→STL（需 server 依赖）
+```
 
-## License stack / 许可摘要
+### curl 转换示例
 
-| Layer | Package | License | Notes |
+```bash
+curl -fsS -F "file=@public/samples/cube.step" \
+  -o /tmp/out.stl \
+  http://127.0.0.1:8787/api/convert/step
+```
+
+## Supported formats
+
+| 场景 | 格式 | 哪里处理 | 许可 |
 | --- | --- | --- | --- |
-| 本项目应用代码 | zzdss | **MIT** | 见 `LICENSE` |
-| 渲染 | `three` | MIT | 含 STLLoader |
-| React 三维 | `@react-three/fiber`, `@react-three/drei` | MIT | |
-| UI 框架 / 构建 | `react`, `vite` | MIT | |
-| STEP 导入 | `occt-import-js` (+ OCCT) | **LGPL-2.1** | 可商用；WASM 作为独立可替换模块加载 |
+| 浏览器直开 | `.stl` ASCII/binary | three.js STLLoader | MIT |
+| 浏览器直开 | `.gltf` / `.glb` | three.js GLTFLoader | MIT |
+| 上传 STEP | `.step` / `.stp` | `server/` → STL → 前端 | 服务端 LGPL-2.1 |
 
-**为何选用 LGPL 的 STEP 方案：** Open CASCADE Technology（OCCT）本身为 LGPL-2.1（含 Open CASCADE Exception）。纯 MIT/Apache 的完整 STEP 内核并不现实；需求亦允许 `occt-import-js` 一类可商用绑定。本仓库将 `occt-import-js.js` / `.wasm` **原样、单独** 放在 `/occt/`，便于按 LGPL 替换；许可证全文见 `public/licenses/` 与 `THIRD_PARTY_NOTICES.md`。
+## License summary
 
-本仓库应用代码以 **MIT** 发布；使用 STEP 功能时请遵守 LGPL-2.1 对 `occt-import-js` / OCCT 的义务（保留声明、提供对应源码获取方式、保持库可替换等）。
+| Layer | License |
+| --- | --- |
+| 本仓库前端应用代码 | MIT |
+| three / R3F / Drei / React / Vite | MIT |
+| `server/` 应用胶水代码 | MIT |
+| STEP 引擎 `occt-import-js` + OCCT（仅 server） | **LGPL-2.1** |
 
-## Stack
+### 闭源主项目集成建议
 
-- Vite + React + TypeScript
-- three.js + React Three Fiber + Drei
-- occt-import-js 0.0.23（浏览器 WASM）
+1. **嵌入前端**：作为 npm 包 / iframe；前端依赖保持 MIT。  
+2. **STEP**：调用你方部署的转换 API（可基于本仓库 `server/`），或自建同等接口；在服务端 NOTICE 中声明 LGPL。  
+3. **不要**把 `occt-import-js` 打进浏览器 bundle。  
+4. 更细的合规说明见项目 Agent Store 文档 `docs/license-closed-source-integration.md`（路径 B）。
 
-## Project layout
+## Layout
 
 ```
-src/
-  components/   # Canvas & mesh rendering
-  lib/          # STEP/STL loaders, types
-public/
-  occt/         # Replaceable LGPL WASM assets
-  licenses/     # occt / occt-import-js license texts
-  samples/      # Demo STEP & STL
+src/                 # MIT browser viewer
+server/              # STEP→STL service (LGPL engine)
+public/samples/      # cube.stl / cube.step / as1.stp
 ```
