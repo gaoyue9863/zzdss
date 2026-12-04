@@ -5,9 +5,9 @@ import {
   Float32BufferAttribute,
 } from 'three'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
-import { detectFormat } from './format'
+import { sniffFormat } from './format'
 import { getOcctModule, type OcctMesh } from './occt'
-import type { LoadResult, LoadedMesh } from './types'
+import type { LoadResult, LoadedMesh, ModelFormat } from './types'
 
 function countTriangles(meshes: LoadedMesh[]): number {
   return meshes.reduce((sum, mesh) => {
@@ -16,6 +16,12 @@ function countTriangles(meshes: LoadedMesh[]): number {
     const pos = mesh.geometry.getAttribute('position')
     return sum + (pos ? pos.count / 3 : 0)
   }, 0)
+}
+
+function isUsableOcctMesh(mesh: OcctMesh | undefined): mesh is OcctMesh {
+  return Boolean(
+    mesh?.attributes?.position?.array?.length && mesh?.index?.array?.length,
+  )
 }
 
 function meshFromOcct(mesh: OcctMesh, index: number): LoadedMesh {
@@ -32,7 +38,7 @@ function meshFromOcct(mesh: OcctMesh, index: number): LoadedMesh {
   } else {
     geometry.computeVertexNormals()
   }
-  geometry.setIndex(mesh.index.array)
+  geometry.setIndex(Array.from(mesh.index.array))
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
 
@@ -49,26 +55,50 @@ function meshFromOcct(mesh: OcctMesh, index: number): LoadedMesh {
   }
 }
 
+const STEP_PARAM_TRIES: Array<Record<string, unknown> | null> = [
+  {
+    linearUnit: 'millimeter',
+    linearDeflectionType: 'bounding_box_ratio',
+    linearDeflection: 0.001,
+    angularDeflection: 0.5,
+  },
+  {
+    linearUnit: 'millimeter',
+    linearDeflectionType: 'bounding_box_ratio',
+    linearDeflection: 0.01,
+    angularDeflection: 1.0,
+  },
+  null,
+]
+
 async function loadStep(buffer: ArrayBuffer, fileName: string): Promise<LoadResult> {
   try {
     const occt = await getOcctModule()
-    const result = occt.ReadStepFile(new Uint8Array(buffer), {
-      linearUnit: 'millimeter',
-      linearDeflectionType: 'bounding_box_ratio',
-      linearDeflection: 0.001,
-      angularDeflection: 0.5,
-    })
+    const bytes = new Uint8Array(buffer)
 
-    if (!result?.success || !result.meshes?.length) {
-      return {
-        ok: false,
-        fileName,
-        message:
-          'STEP 解析失败：文件可能损坏、为空，或不包含可三角化实体几何。',
+    let lastSuccess = false
+    let meshes: LoadedMesh[] = []
+
+    for (const params of STEP_PARAM_TRIES) {
+      const result = occt.ReadStepFile(bytes, params)
+      lastSuccess = Boolean(result?.success)
+      const usable = (result?.meshes ?? []).filter(isUsableOcctMesh)
+      if (lastSuccess && usable.length) {
+        meshes = usable.map(meshFromOcct)
+        break
       }
     }
 
-    const meshes = result.meshes.map(meshFromOcct)
+    if (!meshes.length) {
+      return {
+        ok: false,
+        fileName,
+        message: lastSuccess
+          ? 'STEP 已读入，但没有可显示的三角网格（可能只有空壳/装配结构，无可三角化实体）。'
+          : 'STEP 解析失败：文件可能损坏、编码异常、或不是可三角化的实体 STEP（.step/.stp）。可先试「示例 STEP」确认环境正常。',
+      }
+    }
+
     return {
       ok: true,
       format: 'step',
@@ -103,11 +133,9 @@ async function loadStl(buffer: ArrayBuffer, fileName: string): Promise<LoadResul
       geometry.computeVertexNormals()
     }
 
-    // STLLoader may return non-indexed geometry; ensure clean bounds.
     geometry.computeBoundingBox()
     geometry.computeBoundingSphere()
 
-    // Clone attributes into a fresh BufferGeometry for disposal safety.
     const clean = new BufferGeometry()
     const position = geometry.getAttribute('position')
     const normal = geometry.getAttribute('normal')
@@ -158,21 +186,22 @@ async function loadStl(buffer: ArrayBuffer, fileName: string): Promise<LoadResul
 }
 
 export async function loadModelFile(file: File): Promise<LoadResult> {
-  const format = detectFormat(file.name)
-  if (!format) {
-    return {
-      ok: false,
-      fileName: file.name,
-      message: '不支持的格式。请选择 .step / .stp 或 .stl 文件。',
-    }
-  }
-
   const buffer = await file.arrayBuffer()
   if (buffer.byteLength === 0) {
     return {
       ok: false,
       fileName: file.name,
       message: '文件为空，无法预览。',
+    }
+  }
+
+  const format: ModelFormat | null = sniffFormat(file.name, buffer)
+  if (!format) {
+    return {
+      ok: false,
+      fileName: file.name,
+      message:
+        '无法识别格式。请选择 .step / .STEP / .stp / .STL 文件（STEP 内容通常以 ISO-10303-21 开头）。',
     }
   }
 
@@ -185,15 +214,6 @@ export async function loadModelFromUrl(
   url: string,
   fileName: string,
 ): Promise<LoadResult> {
-  const format = detectFormat(fileName)
-  if (!format) {
-    return {
-      ok: false,
-      fileName,
-      message: '不支持的格式。',
-    }
-  }
-
   try {
     const response = await fetch(url)
     if (!response.ok) {

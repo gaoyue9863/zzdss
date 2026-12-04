@@ -1,17 +1,24 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ViewerCanvas } from './components/ViewerCanvas'
 import { ViewerErrorBoundary } from './components/ViewerErrorBoundary'
 import { formatBytes, formatLabel } from './lib/format'
 import { loadModelFile, loadModelFromUrl } from './lib/loadModel'
+import { preloadOcctModule } from './lib/occt'
 import type { LoadSuccess, ViewerStatus } from './lib/types'
 
-const ACCEPT = '.step,.stp,.stl,model/step,model/stl,application/sla'
+// Include uppercase CAD extensions; avoid overly-strict MIME filters that hide .STEP.
+const ACCEPT =
+  '.step,.STEP,.stp,.STP,.stl,.STL,application/step,application/stp,model/step,model/stl,application/sla,application/octet-stream'
 
 export default function App() {
   const inputRef = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState<ViewerStatus>({ kind: 'idle' })
   const [fitToken, setFitToken] = useState(0)
   const [dragOver, setDragOver] = useState(false)
+
+  useEffect(() => {
+    preloadOcctModule()
+  }, [])
 
   const model: LoadSuccess | null =
     status.kind === 'ready' ? status.model : null
@@ -156,6 +163,9 @@ export default function App() {
             <div className="overlay-panel status" role="status">
               <div className="spinner" aria-hidden />
               <p>正在解析 {status.fileName}…</p>
+              <p className="muted compact">
+                STEP 首次打开需加载 WASM 引擎，可能需要几秒。
+              </p>
             </div>
           )}
 

@@ -52,12 +52,16 @@ function loadOcctScript(): Promise<void> {
     }
 
     const script = document.createElement('script')
-    script.src = '/occt/occt-import-js.js'
+    script.src = `/occt/occt-import-js.js?v=0.0.23`
     script.async = true
     script.dataset.occtImportJs = 'true'
     script.onload = () => resolve()
     script.onerror = () =>
-      reject(new Error('无法加载 occt-import-js 脚本（LGPL WASM 模块）'))
+      reject(
+        new Error(
+          '无法加载 occt-import-js 脚本（/occt/occt-import-js.js）。请确认已执行 npm install。',
+        ),
+      )
     document.head.appendChild(script)
   })
 }
@@ -68,14 +72,25 @@ export async function getOcctModule(): Promise<OcctModule> {
       await loadOcctScript()
       const factory = window.occtimportjs
       if (typeof factory !== 'function') {
-        throw new Error('occt-import-js 未正确初始化')
+        throw new Error('occt-import-js 未正确初始化（全局 occtimportjs 缺失）')
       }
       return factory({
         locateFile: (path) => `/occt/${path}`,
       })
-    })()
+    })().catch((error) => {
+      // Allow retry on next open if WASM/script failed once.
+      occtPromise = null
+      throw error
+    })
   }
   return occtPromise
+}
+
+/** Warm the ~7MB STEP WASM so the first user open is faster. */
+export function preloadOcctModule(): void {
+  void getOcctModule().catch(() => {
+    /* ignore preload errors; real open will surface them */
+  })
 }
 
 export type { OcctMesh, OcctResult, OcctModule }

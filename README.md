@@ -35,8 +35,10 @@ npm run preview
 
 | Format | Extensions | Loader |
 | --- | --- | --- |
-| STEP | `.step`, `.stp` | occt-import-js (`ReadStepFile`) |
-| STL | `.stl` (ASCII / binary) | three.js `STLLoader` |
+| STEP | `.step` / `.STEP` / `.stp` / `.STP` | occt-import-js (`ReadStepFile`) |
+| STL | `.stl` / `.STL` (ASCII / binary) | three.js `STLLoader` |
+
+若系统文件选择器看不到 `.STEP`，可直接把文件拖进页面；也会根据 `ISO-10303-21` 文件头识别 STEP。
 
 ## License stack / 许可摘要
 
