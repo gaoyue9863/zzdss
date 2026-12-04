@@ -20,7 +20,7 @@ npm install
 npm run dev
 ```
 
-浏览器打开终端提示的地址（默认 `http://localhost:5173`）。
+浏览器打开终端提示的地址（默认 `http://localhost:5174`）。
 
 生产构建：
 
