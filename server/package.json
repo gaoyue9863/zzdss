@@ -1,0 +1,23 @@
+{
+  "name": "zzdss-step-converter",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "STEP→STL conversion service using occt-import-js (LGPL-2.1, server-side only)",
+  "license": "MIT",
+  "scripts": {
+    "start": "node src/index.mjs",
+    "dev": "node --watch src/index.mjs"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "multer": "^2.0.2",
+    "occt-import-js": "^0.0.23"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.3",
+    "@types/multer": "^2.0.0"
+  }
+}
